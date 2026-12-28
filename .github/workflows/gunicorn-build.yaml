@@ -41,9 +41,73 @@ jobs:
       - name: "checkout DevOps repo"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7
         with:
-          path: app 
+          path: workspace
           lfs: ${{ inputs.lfs }}
           token: ${{ secrets.<create-secrets> }}
           ref: ${{ github.repo-branch }}
       
-      - name: 
+      - name: docker login
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 #v4
+        with:
+          username: ${{secrets.DOCKER_USER}}
+          password: ${{secrets.DOCKERHUB_TOKEN}}
+          #There is a input var "login" bool type. by default it is true. so it logs in. after pipeline is completed, it sets login: false, logging you out of docker
+
+      - name: image tagname
+        id: meta
+        run: |
+          echo "tagname=${GITHUB_SHA:0:7}" >> $GITHUB_OUTPUT
+
+      - name: docker build
+        timeout-minutes: 15
+        env:
+          TAG: ${{ steps.meta.outputs.tagname }}
+        run: |
+          set -x
+          docker build --pull \
+          -t "$IMAGE:$TAG" \
+          -f "$GITHUB_WORKSPACE/DevOps/docker-templates/Dockerfile" \
+          --target prod
+          --build-arg PYTHON_VERSION=$PYTHON_VERSION \
+          "$GITHUB_WORKSPACE/workspace/"
+      
+      - name: Scan Image
+        timeout-minutes: 15
+        env:
+          TAG: ${{ steps.meta.outputs.tagname }}
+        run: |
+          set -x
+          docker pull aquasec/trivy:"$SCANNER_TAG"
+          if [ ! -d "$HOME/.cache/trivy" ];then mkdir -p "$HOME/.cache/trivy"; fi
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$HOME/.cache/trivy:/root/.cache/" \
+            aquasec/trivy:0.77.0 image \
+            --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
+            "$IMAGE:$TAG"
+
+      - name: Push SHA tag
+        timeout-minutes: 15
+        env:
+          TAG: ${{ steps.meta.outputs.tagname }}
+        run: | 
+          set -x
+          docker push --quiet "$IMAGE:$TAG"
+      
+      - name: Push latest tag (only for default branch)
+        env:
+          TAG: ${{ steps.meta.outputs.tagname }}
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        run: |
+          docker tag "$IMAGE:$TAG" "$IMAGE:latest"
+          docker push --quiet "$IMAGE:latest"
+      
+      - name: Cleanup Images from Runner
+        if: always()
+        env:
+          TAG: ${{ steps.meta.outputs.tagname }}
+        run: |
+          set -x
+          docker image rm "$IMAGE:$TAG" "$IMAGE:latest" 2>/dev/null || true
+          docker image prune -f 
+          docker builder prune -f --filter until=72h #by using this, you will not be able to use cache for faster builds 
