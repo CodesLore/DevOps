@@ -1,0 +1,49 @@
+name: Gunicorn Build
+on: 
+  workflow_dispatch:
+    inputs:
+      python_version:
+        default: "3.14"
+        type: string
+        required: true
+      app_module:
+        type: string
+        default: ""
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.app }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: ${{ inputs.python_version }}
+  APP_MODULE: ${{ inputs.app_module }}
+
+jobs:
+  Build_Image:
+    runs-on: agent-1
+    steps:
+      - name: "clear workspace"
+        run: |
+          set -x
+          find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+      
+      - name: "checkout ${{ github.repository }} at commit ${{ github.sha }}"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7
+        with:
+          sparse-checkout: /devops-template/gunicorn/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: "checkout DevOps repo"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7
+        with:
+          path: app 
+          lfs: ${{ inputs.lfs }}
+          token: ${{ secrets.<create-secrets> }}
+          ref: ${{ github.repo-branch }}
+      
+      - name: 
