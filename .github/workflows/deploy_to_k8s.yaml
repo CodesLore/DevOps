@@ -84,3 +84,7 @@ jobs:
           cat svc.yaml
           echo "--"
           cat deployment.yaml
+      
+      - name: kubectl 
+        run: |
+          #use --dry-run=client --> --dry-run=server --> diff --> apply
