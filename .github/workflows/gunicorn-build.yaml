@@ -1,15 +1,11 @@
 name: Gunicorn Build
 on: 
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      python_version:
-        default: "3.14"
-        type: string
-        required: true
-      app_module:
-        type: string
-        default: ""
-        required: true
+      image_name: { type: string, required: true }
+      app_module: { type: string, required: true }
+      worker_class: { type: string, default: sync }
+      python_version: { type: string, default: "3.14" }
 
 permissions:
   contents: read
@@ -19,6 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  IMAGE: ${{ inputs.image_name }}
   PYTHON_VERSION: ${{ inputs.python_version }}
   APP_MODULE: ${{ inputs.app_module }}
 
@@ -31,14 +28,17 @@ jobs:
           set -x
           find "$GITHUB_WORKSPACE" -mindepth 1 -delete
       
-      - name: "checkout ${{ github.repository }} at commit ${{ github.sha }}"
+      - name: "checkout DevOps repo"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7
         with:
+          repo: DevOps
+          path: DevOps
           sparse-checkout: /devops-template/gunicorn/
           sparse-checkout-cone-mode: false
           persist-credentials: false
+          token: ${{ secrets.<create-secrets> }}
 
-      - name: "checkout DevOps repo"
+      - name: "checkout ${{ github.repository }} at commit ${{ github.sha }}"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7
         with:
           path: workspace
@@ -67,8 +67,9 @@ jobs:
           docker build --pull \
           -t "$IMAGE:$TAG" \
           -f "$GITHUB_WORKSPACE/DevOps/docker-templates/Dockerfile" \
-          --target prod
+          --target prod \
           --build-arg PYTHON_VERSION=$PYTHON_VERSION \
+          --build-arg APP_MODULE=$APP_MODULE \
           "$GITHUB_WORKSPACE/workspace/"
       
       - name: Scan Image
